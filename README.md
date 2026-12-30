@@ -2,6 +2,8 @@
 
 An Excel-based retail planning prototype combining category-level merchandise planning, open-to-buy decision support, markdown risk analysis, vendor/brand scorecarding, rolling P&L forecasting, and gross margin variance bridge analysis — built on SQL extracts from the public TheLook eCommerce dataset.
 
+**Metric review:** SQL sales extracts filter for completed order items; 90-day windows use the prior 90 full days. Query 6 is an inventory surplus proxy, not traditional open-to-buy: it subtracts 30 days of average COGS from on-hand cost and excludes planned receipts and target ending inventory. Its output column is now `estimated_inventory_surplus_30d`. The existing workbook and screenshots have not been refreshed and may still show prior calculations or labels. Refresh extracts and update dependent workbook references before relying on them. These changes have not yet been executed in BigQuery.
+
 ---
 
 ## Overview

@@ -5,7 +5,7 @@
 -- The final workbook directly uses four source pulls:
 --   Query 1: Monthly revenue and margin by brand/category/department
 --   Query 4: All-time brand summary
---   Query 6: Open-to-buy category gap
+--   Query 6: 30-day inventory surplus proxy by category
 --   Query 7: Markdown risk / inventory action flags
 --
 -- Query 2, Query 3, and Query 5 are retained here for audit trail because they
@@ -30,7 +30,7 @@ SELECT
 FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
 JOIN `bigquery-public-data.thelook_ecommerce.products` p
   ON oi.product_id = p.id
-WHERE oi.status NOT IN ('Cancelled', 'Returned')
+WHERE oi.status = 'Complete'
 GROUP BY sales_month, p.category, p.department, p.brand
 ORDER BY sales_month DESC, revenue DESC;
 
@@ -51,7 +51,7 @@ WITH base AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+  WHERE oi.status = 'Complete'
 )
 SELECT
   sales_month,
@@ -82,7 +82,7 @@ WITH base AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+  WHERE oi.status = 'Complete'
 )
 SELECT
   sales_month,
@@ -113,7 +113,7 @@ WITH base AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
+  WHERE oi.status = 'Complete'
 )
 SELECT
   brand,
@@ -156,8 +156,8 @@ sales AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
-    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY)
+  WHERE oi.status = 'Complete'
+    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY) AND DATE(oi.created_at) < CURRENT_DATE()
   GROUP BY 1, 2, 3
 )
 SELECT
@@ -169,7 +169,7 @@ SELECT
   inv.inventory_retail_value,
   COALESCE(sales.units_sold_90d, 0) AS units_sold_90d,
   ROUND(SAFE_DIVIDE(COALESCE(sales.units_sold_90d, 0), NULLIF(inv.inventory_units + COALESCE(sales.units_sold_90d, 0), 0)), 4) AS sell_through_proxy,
-  ROUND(SAFE_DIVIDE(inv.inventory_units, NULLIF(COALESCE(sales.units_sold_90d, 0), 0)), 2) AS weeks_of_supply_proxy
+  ROUND(SAFE_DIVIDE(inv.inventory_units * (90.0 / 7), NULLIF(COALESCE(sales.units_sold_90d, 0), 0)), 2) AS weeks_of_supply_proxy
 FROM inv
 LEFT JOIN sales
   ON inv.category = sales.category
@@ -178,9 +178,10 @@ LEFT JOIN sales
 ORDER BY inv.inventory_units DESC, inv.inventory_cost DESC;
 
 
--- Query 6: Open-to-Buy Planning by Category
+-- Query 6: 30-day Inventory Surplus Proxy by Category
 -- Workbook raw tab: Raw_OTBGap
 -- Grain: category x department
+-- Proxy = on-hand cost minus 30 days of average COGS; not traditional open-to-buy (excludes planned receipts and target ending inventory).
 WITH sales_90d AS (
   SELECT
     p.category,
@@ -190,8 +191,8 @@ WITH sales_90d AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
-    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY)
+  WHERE oi.status = 'Complete'
+    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY) AND DATE(oi.created_at) < CURRENT_DATE()
   GROUP BY 1, 2
 ),
 inventory AS (
@@ -215,12 +216,12 @@ SELECT
   COALESCE(i.on_hand_units, 0) AS on_hand_units,
   ROUND(SAFE_DIVIDE(COALESCE(i.on_hand_cost, 0), NULLIF(COALESCE(s.sales_cost, 0), 0)), 2) AS inventory_to_sales_cost_ratio,
   ROUND(SAFE_DIVIDE(COALESCE(s.sales_cost, 0), 90), 2) AS avg_daily_cogs,
-  ROUND(COALESCE(i.on_hand_cost, 0) - SAFE_DIVIDE(COALESCE(s.sales_cost, 0), 90) * 30, 2) AS estimated_otb_gap_30d
+  ROUND(COALESCE(i.on_hand_cost, 0) - SAFE_DIVIDE(COALESCE(s.sales_cost, 0), 90) * 30, 2) AS estimated_inventory_surplus_30d
 FROM sales_90d s
 FULL OUTER JOIN inventory i
   ON s.category = i.category
  AND s.department = i.department
-ORDER BY estimated_otb_gap_30d DESC;
+ORDER BY estimated_inventory_surplus_30d DESC;
 
 
 -- Query 7: Markdown Risk Tracker by Brand
@@ -237,8 +238,8 @@ WITH brand_sales AS (
   FROM `bigquery-public-data.thelook_ecommerce.order_items` oi
   JOIN `bigquery-public-data.thelook_ecommerce.products` p
     ON oi.product_id = p.id
-  WHERE oi.status NOT IN ('Cancelled', 'Returned')
-    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY)
+  WHERE oi.status = 'Complete'
+    AND DATE(oi.created_at) >= DATE_SUB(CURRENT_DATE(), INTERVAL 90 DAY) AND DATE(oi.created_at) < CURRENT_DATE()
   GROUP BY 1, 2, 3
 ),
 brand_inventory AS (
@@ -273,7 +274,7 @@ SELECT
     WHEN COALESCE(s.units_sold_90d, 0) < 10
       AND COALESCE(i.inventory_units, 0) > COALESCE(s.units_sold_90d, 0) * 2
       THEN 'Markdown Risk'
-    ELSE 'Margin Watch'
+    ELSE 'Review Inventory'
   END AS action_flag
 FROM brand_sales s
 FULL OUTER JOIN brand_inventory i
