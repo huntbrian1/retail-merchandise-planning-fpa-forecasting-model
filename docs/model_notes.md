@@ -1,5 +1,7 @@
 # Model Notes
 
+**Metric-review status:** The source flow below describes legacy exports. Revised SQL has not been run in BigQuery; workbook data remains legacy and requires refresh and reconciliation. Query 6 estimates inventory surplus versus 30 days of run-rate cost, not traditional open-to-buy. Markdown_Risk formulas cover rows 5-6500; extend and reconcile them for larger refreshed exports.
+
 ## Source Flow
 
 1. SQL was run in Google BigQuery against `bigquery-public-data.thelook_ecommerce`.
@@ -11,7 +13,7 @@
 
 - `Raw_BrandMonthly`: monthly sales, COGS, gross margin dollars, and GM% by brand/category/department.
 - `Raw_BrandSummary`: all-time brand/category/department margin summary used for scorecarding.
-- `Raw_OTBGap`: 90-day sales and current inventory cost by category/department for OTB logic.
+- `Raw_OTBGap`: 90-day completed sales and current inventory cost by category/department. Query 6's estimated surplus is a proxy, not open-to-buy.
 - `Raw_InventoryActions`: brand/category/department inventory action flags and cover ratios.
 
 ## Derived Views
